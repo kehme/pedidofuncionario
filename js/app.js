@@ -2,6 +2,7 @@
 (() => {
   const CFG = window.KEHOME_CONFIG || {};
   const E = window.Exporter;
+  if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
   const LIMITE = 100, DESC = E.DESCONTO;
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -48,6 +49,8 @@
     minus: svg('<path d="M5 12h14"/>'),
     prev: svg('<path d="m15 18-6-6 6-6"/>'),
     next: svg('<path d="m9 18 6-6-6-6"/>'),
+    up: svg('<path d="m18 15-6-6-6 6"/>'),
+    down: svg('<path d="m6 9 6 6 6-6"/>'),
   };
   const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const abrirModal = (m) => { document.body.appendChild(m); document.body.classList.add('lock'); };
@@ -360,20 +363,180 @@
     return h;
   }
   function esconderCatalogos() { const h = $('#catHost'); if (h) h.style.display = 'none'; }
-  function limparCatalogos() { S.frames.clear(); const h = $('#catHost'); if (h) h.remove(); }
+  function limparCatalogos() { S.frames.forEach((f) => quitar(f)); S.frames.clear(); const h = $('#catHost'); if (h) h.remove(); }
   function mostrarCatalogo(sel, fid) {
     const h = hostCatalogos(), ids = new Set((S.catalogos || []).map((c) => c.id));
-    for (const [id, f] of S.frames) if (!ids.has(id)) { f.el.remove(); S.frames.delete(id); }   // catálogo excluído
+    for (const [id, f] of S.frames) if (!ids.has(id)) { quitar(f); S.frames.delete(id); }   // catálogo excluído
     let f = S.frames.get(sel.id);
-    if (f && f.url !== sel.url) { f.el.remove(); S.frames.delete(sel.id); f = null; }            // link editado pelo admin
+    if (f && f.url !== sel.url) { quitar(f); S.frames.delete(sel.id); f = null; }            // link editado pelo admin
     if (!f) {
-      const el = document.createElement('iframe'); el.className = 'cframe'; el.title = sel.nome; el.setAttribute('allow', 'fullscreen');
-      el.src = `https://drive.google.com/file/d/${fid}/preview`; el.style.display = 'none'; h.appendChild(el);
-      f = { el, url: sel.url }; S.frames.set(sel.id, f);
+      f = { el: null, url: sel.url, viewer: null }; S.frames.set(sel.id, f);
+      if (CFG.GOOGLE_API_KEY && window.pdfjsLib) { f.viewer = criarVisualizador(fid, sel.nome, () => trocarPorIframe(sel.id, fid)); f.el = f.viewer.el; }
+      else f.el = criarIframe(sel.nome, fid);
+      f.el.style.display = 'none'; h.appendChild(f.el);
     }
-    for (const [id, x] of S.frames) { if (x !== f && id !== S.catSel) { x.el.remove(); S.frames.delete(id); } else x.el.style.display = x === f ? 'block' : 'none'; }   // mantém só o catálogo em uso
+    for (const [id, x] of S.frames) { if (x !== f && id !== S.catSel) { quitar(x); S.frames.delete(id); } else x.el.style.display = x === f ? 'block' : 'none'; }   // mantém só o catálogo em uso
     h.style.display = 'block'; ajustarFrame();
   }
+
+  // ---------------------------------------------------------------- visualizador de PDF próprio (PDF.js) com pesquisa estilo Ctrl+F
+  // Lê o PDF direto do Google Drive (API com chave) e guarda uma cópia no aparelho; se algo falhar, volta ao visualizador do Drive.
+  const DRIVE_API = 'https://www.googleapis.com/drive/v3/files/';
+  const fold = (s) => s.replace(/[\s\S]/g, (c) => { if (/\s/.test(c)) return ' '; const b = c.normalize('NFD')[0] || c, l = b.toLowerCase(); return l.length === 1 ? l : b; });   // sem acento/maiúscula, mesmo tamanho
+  function criarIframe(nome, fid) {
+    const el = document.createElement('iframe'); el.className = 'cframe'; el.title = nome; el.setAttribute('allow', 'fullscreen');
+    el.src = `https://drive.google.com/file/d/${fid}/preview`; return el;
+  }
+  function quitar(f) { try { if (f.viewer) f.viewer.destroy(); } catch (_) {} f.el.remove(); }
+  function trocarPorIframe(id, fid) {
+    const f = S.frames.get(id); if (!f || !f.viewer) return;
+    const el = criarIframe((S.catalogos.find((c) => c.id === id) || {}).nome || 'Catálogo', fid); el.style.display = f.el.style.display;
+    try { f.viewer.destroy(); } catch (_) {} f.viewer = null; f.el.replaceWith(el); f.el = el;
+    toast('Pesquisa no PDF indisponível; usando o visualizador do Drive.', true);
+  }
+  async function lerPdf(fid, msg) {
+    const K = encodeURIComponent(CFG.GOOGLE_API_KEY), base = DRIVE_API + fid;
+    const cache = 'caches' in window ? await caches.open('kh-pdf').catch(() => null) : null, ck = location.origin + '/__pdf/' + fid;
+    let ver = '';
+    try { const r = await fetch(`${base}?fields=md5Checksum,modifiedTime&supportsAllDrives=true&key=${K}`); if (r.ok) { const m = await r.json(); ver = String(m.md5Checksum || '') + '|' + String(m.modifiedTime || ''); } } catch (_) {}
+    if (cache) { const c = await cache.match(ck); if (c && (!ver || c.headers.get('x-ver') === ver)) return c.arrayBuffer(); }
+    const r = await fetch(`${base}?alt=media&supportsAllDrives=true&key=${K}`);
+    if (!r.ok) throw new Error('Drive HTTP ' + r.status);
+    const tot = Number(r.headers.get('Content-Length')) || 0, rd = r.body && r.body.getReader(), parts = []; let got = 0;
+    if (rd) for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; msg(tot ? `Baixando catálogo… ${Math.round((got / tot) * 100)}%` : `Baixando catálogo… ${(got / 1048576).toFixed(1)} MB`); }
+    else parts.push(new Uint8Array(await r.arrayBuffer()));
+    const buf = await new Blob(parts).arrayBuffer();
+    if (cache && ver) { try { await cache.put(ck, new Response(buf.slice(0), { headers: { 'x-ver': ver } })); } catch (_) {} }
+    return buf;
+  }
+
+  function criarVisualizador(fid, nome, aoFalhar) {
+    const el = document.createElement('div'); el.className = 'pdfv'; el.setAttribute('aria-label', nome);
+    el.innerHTML = `<div class="pvscroll"><div class="pvpages"><p class="pvmsg">Carregando catálogo…</p></div></div>
+      <div class="pvbar" role="search"><input type="search" inputmode="search" enterkeyhint="search" placeholder="Pesquisar no catálogo" autocomplete="off" aria-label="Pesquisar no catálogo"><span class="pvcnt" aria-live="polite"></span>
+        <button class="ibtn" data-pv="prev" aria-label="Resultado anterior">${IC.up}</button><button class="ibtn" data-pv="next" aria-label="Próximo resultado">${IC.down}</button><button class="ibtn" data-pv="close" aria-label="Fechar pesquisa">${IC.x}</button></div>
+      <div class="pvz"><button data-pv="zm" aria-label="Diminuir zoom">${IC.minus}</button><button data-pv="zp" aria-label="Aumentar zoom">${IC.plus}</button></div>`;
+    const scr = el.querySelector('.pvscroll'), box = el.querySelector('.pvpages'), bar = el.querySelector('.pvbar'), inp = bar.querySelector('input'), cnt = bar.querySelector('.pvcnt'), msgEl = el.querySelector('.pvmsg');
+    let doc = null, n = 0, ratio = 1.414, zoom = 1, cssW = 0, gen = 0, morto = false, q = '', matches = [], cur = -1, indexando = false, raf = 0, tmr = 0;
+    const pgs = [], lays = [], td = [], tdv = [], done = new Set();
+
+    const medir = () => { const w = scr.clientWidth; return w ? Math.min(w - (w > 700 ? 24 : 0), 1000) : 0; };
+    const escala = (d) => cssW / (d.page.view[2] - d.page.view[0]);
+    function getTD(i) {   // texto da página (para pesquisar e para posicionar o destaque)
+      return td[i] || (td[i] = (async () => {
+        const page = await doc.getPage(i + 1), tc = await page.getTextContent(), items = []; let full = '';
+        for (const it of tc.items) { if (typeof it.str !== 'string' || !it.str) continue; items.push({ it, o: full.length }); full += it.str + ' '; }
+        return (tdv[i] = { page, items, full, f: fold(full) });
+      })());
+    }
+    function rects(d, a, b, sc) {
+      const vp = d.page.getViewport({ scale: sc }), out = [];
+      for (const { it, o } of d.items) {
+        const L = it.str.length, s0 = Math.max(a, o), e0 = Math.min(b, o + L); if (e0 <= s0) continue;
+        const t = pdfjsLib.Util.transform(vp.transform, it.transform), fh = Math.hypot(t[2], t[3]), w = it.width * sc;
+        out.push({ x: t[4] + (w * (s0 - o)) / L, y: t[5] - fh * 0.95, w: (w * (e0 - s0)) / L, h: fh * 1.15 });
+      }
+      return out;
+    }
+    function realces(i) {
+      const lay = lays[i]; if (!lay) return; if (lay.firstChild) lay.textContent = '';
+      const ms = []; matches.forEach((m, k) => { if (m.p === i) ms.push([m, k]); }); if (!ms.length) return;
+      getTD(i).then((d) => {
+        lay.textContent = ''; const sc = escala(d);
+        for (const [m, k] of ms) for (const r of rects(d, m.a, m.b, sc)) { const x = document.createElement('i'); x.className = k === cur ? 'pvm cur' : 'pvm'; x.style.cssText = `left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px`; lay.appendChild(x); }
+      }).catch(() => {});
+    }
+    const redesenhar = () => { done.forEach(realces); };
+
+    async function renderPagina(i, g) {
+      try {
+        const page = await doc.getPage(i + 1), v1 = page.getViewport({ scale: 1 }), sc = cssW / v1.width, vp = page.getViewport({ scale: sc });
+        let k = Math.min(window.devicePixelRatio || 1, 2); const pix = vp.width * vp.height; if (pix * k * k > 14e6) k = Math.max(1, Math.sqrt(14e6 / pix));
+        const cv = document.createElement('canvas'); cv.width = Math.floor(vp.width * k); cv.height = Math.floor(vp.height * k); cv.style.cssText = `width:${vp.width}px;height:${vp.height}px`;
+        await page.render({ canvasContext: cv.getContext('2d'), viewport: page.getViewport({ scale: sc * k }) }).promise;
+        if (g !== gen || !done.has(i)) return;
+        pgs[i].style.height = vp.height + 'px'; pgs[i].insertBefore(cv, lays[i]); realces(i);
+      } catch (_) { done.delete(i); }
+    }
+    function liberar(i) { const c = pgs[i].querySelector('canvas'); if (c) { c.width = c.height = 0; c.remove(); } if (lays[i].firstChild) lays[i].textContent = ''; }
+    function visiveis() {
+      if (!n || !cssW || el.offsetParent === null) return;   // escondido (aba Meu pedido)
+      const t = scr.scrollTop, hh = scr.clientHeight, m = 700;
+      for (let i = 0; i < n; i++) {
+        const p = pgs[i], top = p.offsetTop, bot = top + p.offsetHeight, vis = bot > t - m && top < t + hh + m;
+        if (vis && !done.has(i)) { done.add(i); renderPagina(i, gen); }
+        else if (!vis && done.has(i) && (bot < t - 3 * m || top > t + hh + 3 * m)) { done.delete(i); liberar(i); }
+      }
+    }
+    const agendar = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; visiveis(); }); };
+    function layout() {
+      const base = medir(); if (!base || !n) return;
+      cssW = base * zoom; const h = cssW * ratio;
+      done.forEach(liberar); done.clear(); gen++;
+      pgs.forEach((p) => { p.style.width = cssW + 'px'; p.style.height = h + 'px'; });
+      visiveis();
+    }
+    function zoomar(f) {
+      const nz = Math.min(3, Math.max(0.6, zoom * f)); if (Math.abs(nz - zoom) < 0.01) return;
+      const r = scr.scrollTop / (scr.scrollHeight || 1); zoom = nz; layout(); scr.scrollTop = r * scr.scrollHeight;
+    }
+
+    // ---- pesquisa
+    function contar() {
+      cnt.textContent = !q.trim() ? '' : matches.length ? `${cur + 1} de ${matches.length}${indexando ? '…' : ''}` : indexando ? 'Procurando…' : '0 resultados';
+    }
+    function procurar(novo) {
+      const qq = fold(q.trim().replace(/\s+/g, ' ')), antes = matches[cur]; matches = [];
+      if (qq) for (let i = 0; i < n; i++) { const d = tdv[i]; if (!d) continue; let k = d.f.indexOf(qq); while (k >= 0) { matches.push({ p: i, a: k, b: k + qq.length }); k = d.f.indexOf(qq, k + qq.length); } }
+      if (novo) { const pv = pgs.findIndex((p) => p.offsetTop + p.offsetHeight > scr.scrollTop + 10); cur = matches.length ? Math.max(0, matches.findIndex((m) => m.p >= Math.max(0, pv))) : -1; }
+      else { const k = antes ? matches.findIndex((m) => m.p === antes.p && m.a === antes.a) : -1; cur = matches.length ? Math.max(0, k) : -1; }
+      contar(); redesenhar();
+    }
+    async function ir(k) {
+      if (!matches.length) return; cur = (k + matches.length) % matches.length; const m = matches[cur];
+      const d = await getTD(m.p); if (m !== matches[cur]) return;
+      const r = rects(d, m.a, m.b, escala(d))[0], p = pgs[m.p], zoomH = scr.scrollWidth > scr.clientWidth;
+      scr.scrollTo({ top: Math.max(0, p.offsetTop + (r ? r.y : 0) - scr.clientHeight * 0.3), left: zoomH && r ? Math.max(0, p.offsetLeft + r.x - scr.clientWidth / 2) : scr.scrollLeft });
+      contar(); redesenhar(); agendar();
+    }
+    async function indexar() {   // lê o texto de todas as páginas em segundo plano para a pesquisa achar tudo
+      if (indexando) return; indexando = true;
+      try { for (let i = 0; i < n && !morto; i++) { await getTD(i); if (q && (i % 15 === 14 || i === n - 1)) procurar(false); await new Promise((r) => setTimeout(r, 0)); } }
+      catch (_) {} finally { indexando = false; if (q && !morto) procurar(false); }
+    }
+    function abrirBusca() { bar.classList.add('on'); inp.focus(); inp.select(); }
+    function fecharBusca() { bar.classList.remove('on'); inp.blur(); q = ''; inp.value = ''; matches = []; cur = -1; contar(); redesenhar(); }
+
+    inp.addEventListener('input', () => { q = inp.value; clearTimeout(tmr); tmr = setTimeout(() => { procurar(true); if (cur >= 0) ir(cur); }, 200); });
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ir(cur + (e.shiftKey ? -1 : 1)); } else if (e.key === 'Escape') fecharBusca(); });
+    el.addEventListener('mousedown', (e) => { if (e.target.closest('[data-pv]')) e.preventDefault(); });   // não tira o foco do campo
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-pv]'); if (!b) return;
+      ({ prev: () => ir(cur - 1), next: () => ir(cur + 1), close: fecharBusca, zm: () => zoomar(1 / 1.25), zp: () => zoomar(1.25) })[b.dataset.pv]();
+    });
+    scr.addEventListener('scroll', agendar, { passive: true });
+    let p0 = 0, pl = 0; const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);   // pinça com dois dedos
+    scr.addEventListener('touchstart', (e) => { if (e.touches.length === 2) { p0 = pl = dist(e.touches); } }, { passive: true });
+    scr.addEventListener('touchmove', (e) => { if (p0 && e.touches.length === 2) pl = dist(e.touches); }, { passive: true });
+    scr.addEventListener('touchend', () => { if (p0 && pl) { const f = pl / p0; if (f < 0.93 || f > 1.07) zoomar(f); } p0 = pl = 0; }, { passive: true });
+    const ro = new ResizeObserver(() => { const w = medir(); if (w && Math.abs(w * zoom - cssW) > 8) layout(); else agendar(); }); ro.observe(scr);
+
+    (async () => {
+      try {
+        const buf = await lerPdf(fid, (m) => { msgEl.textContent = m; });
+        if (morto) return;
+        doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+        if (morto) { doc.destroy(); return; }
+        n = doc.numPages; const v = (await doc.getPage(1)).getViewport({ scale: 1 }); ratio = v.height / v.width;
+        box.textContent = '';
+        for (let i = 0; i < n; i++) { const d = document.createElement('div'); d.className = 'pvp'; d.setAttribute('aria-label', 'Página ' + (i + 1)); const lay = document.createElement('div'); lay.className = 'pvh'; d.appendChild(lay); box.appendChild(d); pgs.push(d); lays.push(lay); }
+        layout(); indexar();
+      } catch (e) { if (!morto) { console.warn('Catálogo em PDF:', e); aoFalhar(); } }
+    })();
+
+    return { el, abrirBusca, destroy() { morto = true; clearTimeout(tmr); ro.disconnect(); try { if (doc) doc.destroy(); } catch (_) {} } };
+  }
+
   function ajustarFrame() {   // o visualizador ocupa o resto da tela e rola por dentro
     const slot = $('#cslot'), h = $('#catHost'); if (!slot || !h || h.style.display === 'none') return; const nav = $('.bn');
     const top = slot.getBoundingClientRect().top + window.scrollY, alt = Math.max(360, window.innerHeight - (nav ? nav.offsetHeight : 0) - top - 4);
@@ -408,6 +571,8 @@
   // então no computador a lupa passa o foco para o catálogo (assim o Ctrl+F vai para o PDF e não para a página) e avisa a tecla.
   // No celular não existe Ctrl+F: abre a busca pela lista de produtos.
   function lupa() {
+    const fv = S.frames.get(S.catSel);
+    if (fv && fv.viewer && $('#catHost') && $('#catHost').style.display !== 'none') return fv.viewer.abrirBusca();
     const h = $('#catHost'), f = S.frames.get(S.catSel), pc = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
     if (pc && f && h && h.style.display !== 'none') {
       try { f.el.focus(); f.el.contentWindow && f.el.contentWindow.focus(); } catch (_) {}
@@ -416,6 +581,11 @@
     }
     abrirBusca();
   }
+
+  document.addEventListener('keydown', (e) => {   // Ctrl+F / ⌘+F no catálogo abre a pesquisa do PDF (no lugar da busca do navegador)
+    if (!(e.ctrlKey || e.metaKey) || String(e.key).toLowerCase() !== 'f' || S.view !== 'catalogo' || document.querySelector('.modal')) return;
+    const fv = S.frames.get(S.catSel), h = $('#catHost'); if (fv && fv.viewer && h && h.style.display !== 'none') { e.preventDefault(); fv.viewer.abrirBusca(); }
+  });
 
   function setView(v) { if (v === S.view) return; S.view = v; render(); window.scrollTo(0, 0); }
 
