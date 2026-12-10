@@ -209,7 +209,9 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 .pvh{position:absolute;inset:0;pointer-events:none}
 .pvm{position:absolute;background:#ffe600;mix-blend-mode:multiply;opacity:.65;border-radius:2px}
 .pvm.cur{background:var(--or);opacity:.9;outline:2px solid #111}
-.pvmsg{padding:2rem 1rem;text-align:center;color:var(--mut);font-weight:600}
+.pvmsg{display:flex;flex-direction:column;align-items:center;gap:.9rem;padding:2.5rem 1rem;text-align:center;color:var(--mut);font-weight:600}
+.pvspin{width:46px;height:46px;border-radius:50%;border:5px solid #cfcdc7;border-top-color:var(--or);animation:pvgira .8s linear infinite}
+@keyframes pvgira{to{transform:rotate(360deg)}}
 .pvbar{display:none;position:absolute;z-index:5;top:8px;left:10px;right:10px;max-width:440px;margin-left:auto;align-items:center;gap:.15rem;background:#111;color:#fff;border-radius:12px;padding:.3rem .3rem .3rem .5rem;box-shadow:0 6px 18px #0006}
 .pvbar.on{display:flex}
 .pvbar input{flex:1;min-width:0;width:auto;min-height:40px;padding:.3rem .6rem;border-radius:8px;border:0}
