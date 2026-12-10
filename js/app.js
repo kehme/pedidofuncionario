@@ -178,15 +178,17 @@
     vigiarPeriodo();
   }
 
+  const LUPA = `<button class="lupa" data-a="busca" aria-label="Pesquisar produto">${IC.search}</button>`;
+
   function viewCatalogo() {
     const L = S.catalogos || [], sel = L.find((c) => c.id === S.catSel) || L[0], main = $('#main');
     main.className = 'cat';
-    if (!sel) { main.innerHTML = `${avisoPeriodo()}<div class="card" style="margin:.75rem"><p class="mut">${S.catErro ? 'Não foi possível carregar os catálogos. Verifique a conexão e entre novamente.' : 'Nenhum catálogo disponível no momento.'}</p></div>`; return; }
+    if (!sel) { main.innerHTML = `${avisoPeriodo()}<div class="card" style="margin:.75rem"><p class="mut">${S.catErro ? 'Não foi possível carregar os catálogos. Verifique a conexão e entre novamente.' : 'Nenhum catálogo disponível no momento.'}</p></div>${LUPA}`; return; }
     S.catSel = sel.id;
     const fid = driveId(sel.url);
     main.innerHTML = `${avisoPeriodo()}<div class="ctop"><div class="tabs" role="tablist" aria-label="Catálogos">${L.map((c) => `<button role="tab" aria-selected="${c.id === sel.id}" data-a="ctab" data-id="${c.id}" class="${c.id === sel.id ? 'on' : ''}">${esc(c.nome)}</button>`).join('')}</div>
     </div>
-      ${fid ? '<div id="cslot" class="cslot"></div>' : '<div class="card" style="margin:.75rem"><p class="err">O link deste catálogo não é válido. Avise o administrador.</p></div>'}`;
+      ${fid ? '<div id="cslot" class="cslot"></div>' : '<div class="card" style="margin:.75rem"><p class="err">O link deste catálogo não é válido. Avise o administrador.</p></div>'}${LUPA}`;
     if (fid) mostrarCatalogo(sel, fid);
     const on = $('.ctop .tabs .on'); if (on) on.scrollIntoView({ inline: 'center', block: 'nearest' });   // mantém a aba escolhida visível na rolagem lateral
   }
@@ -378,6 +380,29 @@
     h.style.top = top + 'px'; h.style.height = alt + 'px'; slot.style.height = alt + 'px';
   }
   window.addEventListener('resize', ajustarFrame); window.addEventListener('orientationchange', ajustarFrame);
+
+  // ---------------------------------------------------------------- busca por texto (lupa flutuante do catálogo)
+  // O catálogo é um PDF do Google Drive (outro domínio), então a busca procura na lista de produtos (referência e descrição).
+  function abrirBusca() {
+    if (document.querySelector('.modal.sheet')) return;
+    const podePedir = !!(S.sess && S.sess.periodo_aberto && S.pedido && S.pedido.status !== 'finalizado');
+    const m = document.createElement('div'); m.className = 'modal sheet';
+    m.innerHTML = `<div class="sh-top"><div class="sfield">${IC.search}<input id="bq" type="search" inputmode="search" enterkeyhint="search" placeholder="Pesquisar por nome ou referência" autocomplete="off" aria-label="Pesquisar produto"></div><button class="ibtn" data-a="fechar" aria-label="Fechar busca">${IC.x}</button></div><div class="sh-body" id="bres"></div>`;
+    abrirModal(m);
+    const q = $('#bq', m), res = $('#bres', m), MAX = 50;
+    const lista = [...S.produtos.values()].map((p) => ({ p, t: norm(p.ref + ' ' + p.descricao) }));
+    const desenhar = () => {
+      const termos = norm(q.value).split(/\s+/).filter(Boolean);
+      if (!termos.length) { res.innerHTML = `<p class="tip">Digite parte do nome (ex.: <i>toalha</i>) ou a referência do produto.</p>`; return; }
+      const achados = lista.filter((x) => termos.every((t) => x.t.includes(t)));
+      if (!achados.length) { res.innerHTML = `<p class="mut">Nenhum produto encontrado para <b>${esc(q.value.trim())}</b>.</p>`; return; }
+      res.innerHTML = achados.slice(0, MAX).map(({ p }) => `<div class="hit"><b>${p.ref}</b><span class="d">${esc(p.descricao)}</span><small>${brl(p.preco * (1 - DESC))} c/ desconto${p.estoque ? ' · Estoque: ' + esc(isNaN(p.estoque) ? String(p.estoque).toLowerCase() : p.estoque) : ''}</small>${podePedir ? `<div class="ha"><button class="btn sm" data-a="pedir" data-ref="${p.ref}">Adicionar ao pedido</button></div>` : ''}</div>`).join('')
+        + (achados.length > MAX ? `<p class="tip">Mostrando ${MAX} de ${achados.length}. Digite mais para refinar.</p>` : '');
+    };
+    q.addEventListener('input', desenhar); desenhar();
+    setTimeout(() => q.focus(), 50);
+  }
+
   function setView(v) { if (v === S.view) return; S.view = v; render(); window.scrollTo(0, 0); }
 
   function fecharUltimo() { const m = [...document.querySelectorAll('.modal')].pop(); if (m) fecharModal(m); }
@@ -493,6 +518,7 @@
       case 'dec': return mudarQtd(Number(d.k), -1);
       case 'inc': return mudarQtd(Number(d.k), 1);
       case 'qm': case 'qp': { const q = $('#qtd'); q.value = Math.max(1, (parseInt(q.value, 10) || 1) + (d.a === 'qp' ? 1 : -1)); return; }
+      case 'busca': return abrirBusca();
       case 'pedir': fecharModais(); S.prefill = d.ref; return setView('pedido');
       case 'add': return addItem();
       case 'rm': return salvarItens(S.pedido.itens.filter((_, k) => k !== Number(d.k)));
