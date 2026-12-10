@@ -403,6 +403,20 @@
     setTimeout(() => q.focus(), 50);
   }
 
+
+  // A lupa ativa a pesquisa do próprio visualizador do PDF (Ctrl+F). O navegador não deixa um site apertar teclas dentro do iframe do Drive,
+  // então no computador a lupa passa o foco para o catálogo (assim o Ctrl+F vai para o PDF e não para a página) e avisa a tecla.
+  // No celular não existe Ctrl+F: abre a busca pela lista de produtos.
+  function lupa() {
+    const h = $('#catHost'), f = S.frames.get(S.catSel), pc = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    if (pc && f && h && h.style.display !== 'none') {
+      try { f.el.focus(); f.el.contentWindow && f.el.contentWindow.focus(); } catch (_) {}
+      const mac = /Mac|iPhone|iPad/i.test(navigator.platform || '');
+      return toast(`Catálogo selecionado. Pressione ${mac ? '⌘ + F' : 'Ctrl + F'} para pesquisar no PDF.`);
+    }
+    abrirBusca();
+  }
+
   function setView(v) { if (v === S.view) return; S.view = v; render(); window.scrollTo(0, 0); }
 
   function fecharUltimo() { const m = [...document.querySelectorAll('.modal')].pop(); if (m) fecharModal(m); }
@@ -518,7 +532,7 @@
       case 'dec': return mudarQtd(Number(d.k), -1);
       case 'inc': return mudarQtd(Number(d.k), 1);
       case 'qm': case 'qp': { const q = $('#qtd'); q.value = Math.max(1, (parseInt(q.value, 10) || 1) + (d.a === 'qp' ? 1 : -1)); return; }
-      case 'busca': return abrirBusca();
+      case 'busca': return lupa();
       case 'pedir': fecharModais(); S.prefill = d.ref; return setView('pedido');
       case 'add': return addItem();
       case 'rm': return salvarItens(S.pedido.itens.filter((_, k) => k !== Number(d.k)));
