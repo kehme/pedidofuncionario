@@ -397,13 +397,13 @@
   async function lerPdf(fid, msg) {
     const K = encodeURIComponent(CFG.GOOGLE_API_KEY), base = DRIVE_API + fid;
     const cache = 'caches' in window ? await caches.open('kh-pdf').catch(() => null) : null, ck = location.origin + '/__pdf/' + fid;
-    let ver = '';
-    try { const r = await fetch(`${base}?fields=md5Checksum,modifiedTime&supportsAllDrives=true&key=${K}`); if (r.ok) { const m = await r.json(); ver = String(m.md5Checksum || '') + '|' + String(m.modifiedTime || ''); } } catch (_) {}
+    let ver = '', tamanho = 0;
+    try { const r = await fetch(`${base}?fields=md5Checksum,modifiedTime,size&supportsAllDrives=true&key=${K}`); if (r.ok) { const m = await r.json(); ver = String(m.md5Checksum || '') + '|' + String(m.modifiedTime || ''); tamanho = Number(m.size) || 0; } } catch (_) {}
     if (cache) { const c = await cache.match(ck); if (c && (!ver || c.headers.get('x-ver') === ver)) return c.arrayBuffer(); }
     const r = await fetch(`${base}?alt=media&supportsAllDrives=true&key=${K}`);
     if (!r.ok) throw new Error('Drive HTTP ' + r.status);
-    const tot = Number(r.headers.get('Content-Length')) || 0, rd = r.body && r.body.getReader(), parts = []; let got = 0;
-    if (rd) for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; msg(tot ? `Baixando catálogo… ${Math.round((got / tot) * 100)}%` : `Baixando catálogo… ${(got / 1048576).toFixed(1)} MB`); }
+    const tot = tamanho || Number(r.headers.get('Content-Length')) || 0, rd = r.body && r.body.getReader(), parts = []; let got = 0;
+    if (rd) for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; msg(tot ? `Baixando catálogo… ${Math.min(100, Math.round((got / tot) * 100))}%` : 'Baixando catálogo…'); }
     else parts.push(new Uint8Array(await r.arrayBuffer()));
     const buf = await new Blob(parts).arrayBuffer();
     if (cache && ver) { try { await cache.put(ck, new Response(buf.slice(0), { headers: { 'x-ver': ver } })); } catch (_) {} }
@@ -412,11 +412,11 @@
 
   function criarVisualizador(fid, nome, aoFalhar) {
     const el = document.createElement('div'); el.className = 'pdfv'; el.setAttribute('aria-label', nome);
-    el.innerHTML = `<div class="pvscroll"><div class="pvpages"><p class="pvmsg">Carregando catálogo…</p></div></div>
+    el.innerHTML = `<div class="pvscroll"><div class="pvpages"><div class="pvmsg" role="status"><span class="pvspin" aria-hidden="true"></span><span class="pvtxt">Carregando catálogo…</span></div></div></div>
       <div class="pvbar" role="search"><input type="search" inputmode="search" enterkeyhint="search" placeholder="Pesquisar no catálogo" autocomplete="off" aria-label="Pesquisar no catálogo"><span class="pvcnt" aria-live="polite"></span>
         <button class="ibtn" data-pv="prev" aria-label="Resultado anterior">${IC.up}</button><button class="ibtn" data-pv="next" aria-label="Próximo resultado">${IC.down}</button><button class="ibtn" data-pv="close" aria-label="Fechar pesquisa">${IC.x}</button></div>
       <div class="pvz"><button data-pv="zm" aria-label="Diminuir zoom">${IC.minus}</button><button data-pv="zp" aria-label="Aumentar zoom">${IC.plus}</button></div>`;
-    const scr = el.querySelector('.pvscroll'), box = el.querySelector('.pvpages'), bar = el.querySelector('.pvbar'), inp = bar.querySelector('input'), cnt = bar.querySelector('.pvcnt'), msgEl = el.querySelector('.pvmsg');
+    const scr = el.querySelector('.pvscroll'), box = el.querySelector('.pvpages'), bar = el.querySelector('.pvbar'), inp = bar.querySelector('input'), cnt = bar.querySelector('.pvcnt'), msgEl = el.querySelector('.pvtxt');
     let doc = null, n = 0, ratio = 1.414, zoom = 1, cssW = 0, gen = 0, morto = false, q = '', matches = [], cur = -1, indexando = false, raf = 0, tmr = 0;
     const pgs = [], lays = [], td = [], tdv = [], done = new Set();
 
@@ -525,6 +525,7 @@
       try {
         const buf = await lerPdf(fid, (m) => { msgEl.textContent = m; });
         if (morto) return;
+        msgEl.textContent = 'Preparando catálogo…';
         doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
         if (morto) { doc.destroy(); return; }
         n = doc.numPages; const v = (await doc.getPage(1)).getViewport({ scale: 1 }); ratio = v.height / v.width;
