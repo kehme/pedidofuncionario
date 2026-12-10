@@ -189,3 +189,8 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 .cslot{width:100%}
 .ctop .tabs button{white-space:nowrap}
 .ctop .tabs{scroll-snap-type:x proximity}.ctop .tabs button{scroll-snap-align:center}
+
+/* ---------- lupa flutuante (catálogo): sempre visível, logo acima do menu do rodapé ---------- */
+.lupa{position:fixed;z-index:25;right:14px;bottom:calc(var(--nav) + var(--sab) + 14px);width:58px;height:58px;border-radius:50%;background:var(--or);color:#111;border:2px solid #111;display:grid;place-items:center;box-shadow:0 6px 16px #0005}
+.lupa svg{width:28px;height:28px}
+.lupa:active{transform:scale(.94)}
