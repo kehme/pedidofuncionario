@@ -194,3 +194,8 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 .lupa{position:fixed;z-index:25;right:14px;bottom:calc(var(--nav) + var(--sab) + 14px);width:58px;height:58px;border-radius:50%;background:var(--or);color:#111;border:2px solid #111;display:grid;place-items:center;box-shadow:0 6px 16px #0005}
 .lupa svg{width:28px;height:28px}
 .lupa:active{transform:scale(.94)}
+
+/* busca em tela cheia também no computador (antes ficava estreita e centralizada) */
+.modal.sheet{align-items:stretch;justify-content:flex-start;place-items:stretch;padding:0}
+.modal.sheet .sh-top{padding-left:max(.75rem,calc((100vw - 760px)/2))}
+.modal.sheet .sh-body{padding-left:max(.9rem,calc((100vw - 760px)/2));padding-right:max(.9rem,calc((100vw - 760px)/2))}
