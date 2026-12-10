@@ -199,3 +199,21 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 .modal.sheet{align-items:stretch;justify-content:flex-start;place-items:stretch;padding:0}
 .modal.sheet .sh-top{padding-left:max(.75rem,calc((100vw - 760px)/2))}
 .modal.sheet .sh-body{padding-left:max(.9rem,calc((100vw - 760px)/2));padding-right:max(.9rem,calc((100vw - 760px)/2))}
+
+/* ---------- visualizador de PDF próprio (PDF.js) ---------- */
+.pdfv{position:relative;width:100%;height:100%;background:#e9e7e2;overflow:hidden}
+.pvscroll{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch}
+.pvpages{position:relative;width:max-content;min-width:100%;padding:8px 0 80px}
+.pvp{position:relative;margin:0 auto 8px;background:#fff;box-shadow:0 1px 4px #0003}
+.pvp canvas{display:block}
+.pvh{position:absolute;inset:0;pointer-events:none}
+.pvm{position:absolute;background:#ffe600;mix-blend-mode:multiply;opacity:.65;border-radius:2px}
+.pvm.cur{background:var(--or);opacity:.9;outline:2px solid #111}
+.pvmsg{padding:2rem 1rem;text-align:center;color:var(--mut);font-weight:600}
+.pvbar{display:none;position:absolute;z-index:5;top:8px;left:10px;right:10px;max-width:440px;margin-left:auto;align-items:center;gap:.15rem;background:#111;color:#fff;border-radius:12px;padding:.3rem .3rem .3rem .5rem;box-shadow:0 6px 18px #0006}
+.pvbar.on{display:flex}
+.pvbar input{flex:1;min-width:0;width:auto;min-height:40px;padding:.3rem .6rem;border-radius:8px;border:0}
+.pvcnt{font-size:.78rem;color:#ccc;white-space:nowrap;font-variant-numeric:tabular-nums;padding:0 .3rem}
+.pvbar .ibtn{width:40px;height:40px}
+.pvz{position:absolute;left:10px;bottom:10px;z-index:4;display:flex;gap:.4rem}
+.pvz button{width:44px;height:44px;border-radius:50%;background:#111;color:#fff;border:0;display:grid;place-items:center;box-shadow:0 4px 12px #0004}
